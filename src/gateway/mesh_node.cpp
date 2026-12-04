@@ -1,6 +1,11 @@
-// Orang 2: Gateway sebagai root mesh + jembatan ke router WiFi.
-// Terima pesan dari Collar, balas ack berisi interval sleep.
-// Modul: 2 (task), 3 (queue), 10 (mesh).
+/*
+ * mesh_node.cpp
+ * Bagian : Orang 2
+ * Fungsi : gateway berperan sebagai root painlessMesh sekaligus terhubung
+ *          ke router WiFi. Paket dari Collar diterima, diteruskan ke alarmTask,
+ *          lalu dibalas ACK berisi interval sleep.
+ * Modul  : 2 (task), 3 (queue), 10 (mesh)
+ */
 #include <painlessMesh.h>
 #include <ArduinoJson.h>
 #include "secrets.h"
@@ -14,10 +19,12 @@ bool meshStationConnected() {
 }
 
 static void onReceive(uint32_t from, String &msg) {
+  /* (1) Hanya pesan bertipe "data" yang diproses. */
   JsonDocument doc;
   if (deserializeJson(doc, msg)) return;
   if (strcmp(doc["type"] | "", "data") != 0) return;
 
+  /* (2) Field yang hilang diisi nilai INVALID agar terbaca sebagai sensor gagal. */
   CollarReading_t r;
   r.id        = doc["id"]   | 0;
   r.temp_x100 = doc["temp"] | TEMP_INVALID;
@@ -28,7 +35,7 @@ static void onReceive(uint32_t from, String &msg) {
   xQueueSend(qReading, &r, 0);
   offlineTimerKick();
 
-  // Balas ack dengan interval sleep terkini.
+  /* (3) Interval sleep dibaca di bawah mutex lalu dikirim balik sebagai ACK. */
   uint32_t sleepS = SLEEP_INTERVAL_DEFAULT_S;
   if (xSemaphoreTake(cfgMutex, pdMS_TO_TICKS(50))) {
     sleepS = cfg.sleep_interval;
@@ -46,9 +53,9 @@ static void onReceive(uint32_t from, String &msg) {
 
 static void meshTask(void *) {
   mesh.setDebugMsgTypes(ERROR | STARTUP);
-  // MESH_CHANNEL (protocol.h) harus SAMA dengan channel router 2.4 GHz.
+  /* Penting: MESH_CHANNEL di protocol.h harus sama dengan channel router 2.4 GHz. */
   mesh.init(MESH_PREFIX, MESH_PASSWORD, &userScheduler, MESH_PORT, WIFI_AP_STA, MESH_CHANNEL);
-  mesh.stationManual(WIFI_SSID, WIFI_PASS);   // Gateway ikut tersambung ke router (untuk MQTT/Blynk)
+  mesh.stationManual(WIFI_SSID, WIFI_PASS);   /* koneksi ke router, dibutuhkan untuk MQTT */
   mesh.setHostname("CowGateway");
   mesh.setRoot(true);
   mesh.setContainsRoot(true);
