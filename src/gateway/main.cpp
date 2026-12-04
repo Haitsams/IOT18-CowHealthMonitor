@@ -1,6 +1,8 @@
-// Gateway: koordinator. Pemilik: Orang 2.
-// Hanya membuat objek bersama dan memanggil init tiap bagian.
-// Orang 3 dan 4: cukup pastikan fungsi init Anda dipanggil di bawah.
+/*
+ * main.cpp (Gateway)
+ * Fungsi : membuat queue, mutex, dan semaphore, lalu menjalankan
+ *          fungsi start setiap modul. Logika utama berada di task masing-masing.
+ */
 #include "shared.h"
 
 QueueHandle_t     qReading;
@@ -11,6 +13,7 @@ SemaphoreHandle_t cfgMutex;
 SemaphoreHandle_t lcdMutex;
 SemaphoreHandle_t resetSem;
 
+/* Nilai awal pengaturan; dapat diubah dari Node-RED lewat MQTT. */
 Config_t cfg = {
   .thresh_warn    = 39.5f,
   .thresh_crit    = 40.5f,
@@ -20,6 +23,7 @@ Config_t cfg = {
 void setup() {
   Serial.begin(115200);
 
+  /* (1) Objek komunikasi antar-task dibuat lebih dulu. */
   qReading = xQueueCreate(8, sizeof(CollarReading_t));
   qCloud   = xQueueCreate(8, sizeof(GatewayData_t));
   qDisplay = xQueueCreate(4, sizeof(GatewayData_t));
@@ -28,12 +32,13 @@ void setup() {
   lcdMutex = xSemaphoreCreateMutex();
   resetSem = xSemaphoreCreateBinary();
 
-  alarmStart();     // Orang 2
-  meshStart();      // Orang 2
-  cloudStart();     // Orang 3
-  displayStart();   // Orang 4
+  /* (2) Setelah itu setiap modul dijalankan. */
+  alarmStart();     /* alarm.cpp */
+  meshStart();      /* mesh_node.cpp */
+  cloudStart();     /* cloud.cpp */
+  displayStart();   /* display_timers.cpp */
 }
 
 void loop() {
-  vTaskDelete(NULL);   // semua kerja ada di task
+  vTaskDelete(NULL);   /* loop() tidak dipakai, seluruh proses berjalan di task */
 }
