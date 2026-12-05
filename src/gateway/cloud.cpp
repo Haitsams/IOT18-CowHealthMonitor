@@ -1,7 +1,3 @@
-
-// Orang 3: MQTT untuk komunikasi dengan Node-RED.
-// Modul: 1 (pin core), 2 (task), 7 (MQTT).
-
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include "secrets.h"
@@ -10,17 +6,18 @@
 static WiFiClient wifiClient;
 static PubSubClient mqtt(wifiClient);
 
+// topik config, isinya baru dibuat saat cloudTask dimulai
 static char topicThresh[96];
 static char topicSleep[96];
 
-// ---------- Terapkan perubahan konfigurasi dari MQTT ----------
+// setter config dari dashboard, nilai aneh diabaikan biar cfg tidak rusak
 
 static void setThreshold(float warn) {
   if (warn < 35.0f || warn > 43.0f) return;
 
   xSemaphoreTake(cfgMutex, portMAX_DELAY);
   cfg.thresh_warn = warn;
-  cfg.thresh_crit = warn + 1.0f;
+  cfg.thresh_crit = warn + 1.0f;   // ambang kritis otomatis 1 °C di atas ambang warning
   xSemaphoreGive(cfgMutex);
 
   Serial.printf("[cfg] ambang warn=%.1f crit=%.1f\n",
@@ -32,15 +29,16 @@ static void setSleepInterval(uint32_t s) {
       s > SLEEP_INTERVAL_MAX_S) return;
 
   xSemaphoreTake(cfgMutex, portMAX_DELAY);
-  cfg.sleep_interval = s;
+  cfg.sleep_interval = s;          // nanti dibaca mesh_node waktu balas ack ke collar
   xSemaphoreGive(cfgMutex);
 
   Serial.printf("[cfg] sleep_interval=%lu\n",
                 (unsigned long)s);
 }
 
-// ---------- MQTT ----------
+// helper mqtt
 
+// string status ini dicek Node-RED, kalau bukan NORMAL notifikasinya muncul
 static const char *statusText(Status_t s) {
   switch (s) {
     case ST_NORMAL:   return "NORMAL";
@@ -50,10 +48,12 @@ static const char *statusText(Status_t s) {
   }
 }
 
+// dipanggil PubSubClient tiap ada pesan masuk di topik yang disubscribe
 static void mqttCallback(char *topic, byte *payload,
                          unsigned int len) {
   char buf[24];
 
+  // payload tidak berakhiran '\0', makanya disalin dulu ke buf
   len = min(len, (unsigned int)(sizeof(buf) - 1));
   memcpy(buf, payload, len);
   buf[len] = 0;
@@ -66,6 +66,7 @@ static void mqttCallback(char *topic, byte *payload,
   }
 }
 
+// format topiknya <prefix>/<id sapi>/<temp|activity|status>
 static void mqttPublish(uint8_t id, const char *sub,
                         const char *payload) {
   char topic[96];
@@ -73,6 +74,7 @@ static void mqttPublish(uint8_t id, const char *sub,
   snprintf(topic, sizeof(topic), "%s/%u/%s",
            MQTT_PREFIX, id, sub);
 
+  // retain true, jadi dashboard yang baru dibuka langsung dapat nilai terakhir
   bool success = mqtt.publish(topic, payload, true);
 
   Serial.printf("[cloud] publish %s = %s (%s)\n",
@@ -80,6 +82,7 @@ static void mqttPublish(uint8_t id, const char *sub,
                 success ? "OK" : "FAILED");
 }
 
+// reconnect paling cepat 5 detik sekali, biar task tidak macet nunggu broker
 static void mqttEnsureConnected() {
   static uint32_t lastTry = 0;
 
@@ -88,6 +91,7 @@ static void mqttEnsureConnected() {
 
   lastTry = millis();
 
+  // client id dibuat dari MAC, soalnya broker publik menendang id yang kembar
   char clientId[32];
 
   snprintf(clientId, sizeof(clientId),
@@ -95,6 +99,7 @@ static void mqttEnsureConnected() {
            (unsigned long)(ESP.getEfuseMac() & 0xFFFFFFFF));
 
   if (mqtt.connect(clientId)) {
+    // setelah reconnect subscribenya hilang, jadi diulang
     mqtt.subscribe(topicThresh);
     mqtt.subscribe(topicSleep);
 
@@ -106,7 +111,7 @@ static void mqttEnsureConnected() {
   }
 }
 
-// ---------- Kirim data sensor ----------
+// publish data sensor, yang sensornya error tidak ikut dikirim, status tetap dikirim
 
 static void publishData(const GatewayData_t &d) {
   char buf[16];
@@ -124,7 +129,7 @@ static void publishData(const GatewayData_t &d) {
   mqttPublish(d.id, "status", statusText(d.status));
 }
 
-// ---------- MQTT Task ----------
+// task utama cloud
 
 static void cloudTask(void *) {
   GatewayData_t d;
@@ -139,15 +144,16 @@ static void cloudTask(void *) {
   mqtt.setCallback(mqttCallback);
 
   for (;;) {
-    // Tunggu sampai Gateway mendapatkan IP dari router.
+    // belum dapat IP dari router, data biarkan menumpuk di qCloud dulu
     if (!meshStationConnected()) {
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
 
     mqttEnsureConnected();
-    mqtt.loop();
+    mqtt.loop();   // harus dipanggil terus, kalau tidak callback tidak jalan
 
+    // ambil dari queue hanya saat broker terkoneksi, jadi data tidak langsung terbuang
     if (mqtt.connected() &&
         xQueueReceive(qCloud, &d, pdMS_TO_TICKS(20))) {
 
