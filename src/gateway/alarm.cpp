@@ -1,15 +1,8 @@
-/*
- * alarm.cpp
- * Fungsi : menentukan status sapi dari suhu dan aktivitas, mengendalikan
- *          LED, lalu meneruskan hasilnya ke cloud.
- * Modul  : 2 (task), 3 (queue), 4 (mutex dan semaphore)
- */
 #include <math.h>
 #include "shared.h"
 
 static Status_t current = ST_NORMAL;
 
-/* --- Riwayat aktivitas, dipakai untuk mendeteksi penurunan aktivitas --- */
 #define ACT_HIST 5
 static uint8_t actHist[ACT_HIST];
 static uint8_t actCount = 0, actIdx = 0;
@@ -19,7 +12,7 @@ static bool activityLow(uint8_t act) {
   float sum = 0;
   for (uint8_t i = 0; i < actCount; i++) sum += actHist[i];
   float avg = sum / actCount;
-  return avg >= 10.0f && act < avg * 0.5f;    /* dianggap rendah bila di bawah setengah rata-rata */
+  return avg >= 10.0f && act < avg * 0.5f;    
 }
 
 static void pushActivity(uint8_t act) {
@@ -29,7 +22,6 @@ static void pushActivity(uint8_t act) {
   if (actCount < ACT_HIST) actCount++;
 }
 
-/* --- Penentuan status dari satu bacaan --- */
 static Status_t classify(float tempC, uint8_t act) {
   float warn, crit;
   xSemaphoreTake(cfgMutex, portMAX_DELAY);
@@ -37,18 +29,17 @@ static Status_t classify(float tempC, uint8_t act) {
   crit = cfg.thresh_crit;
   xSemaphoreGive(cfgMutex);
 
-  /* Cek dulu terhadap riwayat lama, baru bacaan ini dimasukkan ke riwayat. */
   bool low = activityLow(act);
   pushActivity(act);
 
-  if (isnan(tempC)) return ST_WARNING;       /* sensor suhu tidak terbaca */
+  if (isnan(tempC)) return ST_WARNING;       
   if (tempC >= crit) return ST_CRITICAL;
   if (tempC >= warn) return ST_WARNING;
   if (low) return ST_WARNING;
   return ST_NORMAL;
 }
 
-/* --- Pola LED; berbasis millis() sehingga tidak menahan task --- */
+//LED
 static void updateOutputs(Status_t s) {
   uint32_t t = millis();
   digitalWrite(PIN_LED_GREEN,  s == ST_NORMAL);
@@ -60,11 +51,11 @@ static void publish(const GatewayData_t &d) {
   xQueueSend(qCloud, &d, 0);
 }
 
-/* --- ISR tombol reset --- */
+// ISR tombol reset 
 static volatile uint32_t lastBtnMs = 0;
 static void IRAM_ATTR onResetButton() {
   uint32_t now = millis();
-  if (now - lastBtnMs < 250) return;          /* debounce 250 ms */
+  if (now - lastBtnMs < 250) return;          ]
   lastBtnMs = now;
   BaseType_t hp = pdFALSE;
   xSemaphoreGiveFromISR(resetSem, &hp);
@@ -77,7 +68,6 @@ static void alarmTask(void *) {
   GatewayData_t last = {0, NAN, ACTIVITY_INVALID, ST_NORMAL};
 
   for (;;) {
-    /* (1) Ada bacaan baru dari Collar. */
     if (xQueueReceive(qReading, &r, pdMS_TO_TICKS(50))) {
       last.id   = r.id;
       last.temp = (r.temp_x100 == TEMP_INVALID) ? NAN : r.temp_x100 / 100.0f;
@@ -88,30 +78,28 @@ static void alarmTask(void *) {
         current = raw;
         autoResetStop();
       } else if (current == ST_WARNING || current == ST_CRITICAL) {
-        autoResetStart();                      /* status lama ditahan sampai auto-reset 30 detik */
+        autoResetStart();                     
       } else {
-        current = ST_NORMAL;                   /* tetap normal, atau kembali dari OFFLINE */
+        current = ST_NORMAL;                   
         autoResetStop();
       }
       last.status = current;
       publish(last);
     }
 
-    /* (2) Event dari software timer atau tombol. */
     while (xQueueReceive(qEvent, &e, 0)) {
       if (e == EVT_OFFLINE) {
         current = ST_OFFLINE;
       } else if (e == EVT_AUTORESET) {
         if (current == ST_WARNING || current == ST_CRITICAL) current = ST_NORMAL;
       } else if (e == EVT_BTN_RESET) {
-        current = ST_NORMAL;                   /* bacaan berikutnya akan dinilai ulang */
+        current = ST_NORMAL;                  
         autoResetStop();
       }
       last.status = current;
       publish(last);
     }
 
-    /* (3) Semaphore dari ISR tombol diubah menjadi event reset. */
     if (xSemaphoreTake(resetSem, 0)) {
       Event_t ev = EVT_BTN_RESET;
       xQueueSend(qEvent, &ev, 0);
