@@ -18,17 +18,14 @@
 #define PIN_LED_GREEN   25
 #define PIN_LED_YELLOW  26
 #define PIN_LED_RED     27
-#define PIN_BUZZER      14
 #define PIN_BTN_RESET   13      /* tombol ke GND, mode INPUT_PULLUP */
-#define LCD_I2C_ADDR    0x27    /* beberapa modul LCD memakai 0x3F */
 
 /* --- Prioritas task dan pembagian core --- */
 #define PRIO_ALARM      3
 #define PRIO_MESH       2
 #define PRIO_CLOUD      2
-#define PRIO_DISPLAY    1
 #define CORE_RADIO      0   /* task yang memakai radio: mesh dan cloud */
-#define CORE_LOGIC      1   /* task logika: alarm dan display */
+#define CORE_LOGIC      1   /* task logika: alarm */
 
 /* --- Tipe data --- */
 typedef enum { ST_NORMAL, ST_WARNING, ST_CRITICAL, ST_OFFLINE } Status_t;
@@ -42,7 +39,7 @@ typedef struct {
   uint32_t ts;
 } CollarReading_t;
 
-/* Data yang sudah diberi status oleh alarmTask, untuk cloud dan LCD. */
+/* Data yang sudah diberi status oleh alarmTask, untuk cloud. */
 typedef struct {
   uint8_t  id;
   float    temp;        /* derajat Celcius, NAN bila sensor gagal */
@@ -60,10 +57,8 @@ typedef struct {
 /* --- Handle bersama (instansiasi ada di main.cpp) --- */
 extern QueueHandle_t     qReading;   /* mesh_node    -> alarmTask   : CollarReading_t */
 extern QueueHandle_t     qCloud;     /* alarmTask    -> cloudTask   : GatewayData_t   */
-extern QueueHandle_t     qDisplay;   /* alarmTask    -> displayTask : GatewayData_t   */
 extern QueueHandle_t     qEvent;     /* timer/tombol -> alarmTask   : Event_t         */
 extern SemaphoreHandle_t cfgMutex;   /* penjaga variabel cfg */
-extern SemaphoreHandle_t lcdMutex;   /* penjaga akses LCD */
 extern SemaphoreHandle_t resetSem;   /* sinyal dari tombol reset fisik */
 extern Config_t          cfg;
 
@@ -71,10 +66,10 @@ extern Config_t          cfg;
 void meshStart();     /* mesh_node.cpp */
 void alarmStart();    /* alarm.cpp */
 void cloudStart();    /* cloud.cpp */
-void displayStart();  /* display_timers.cpp */
+void timersStart();   /* timers.cpp */
 
 /* --- Fungsi yang dipanggil lintas file --- */
 bool meshStationConnected();   /* mesh_node.cpp: bernilai true bila gateway sudah memperoleh IP router */
-void offlineTimerKick();       /* display_timers.cpp: paket masuk, timer OFFLINE diulang */
-void autoResetStart();         /* display_timers.cpp: mulai hitung mundur auto-reset */
-void autoResetStop();          /* display_timers.cpp: hentikan hitung mundur auto-reset */
+void offlineTimerKick(uint32_t sleepSeconds); /* paket masuk, timer OFFLINE diulang */
+void autoResetStart();                       /* mulai hitung mundur auto-reset */
+void autoResetStop();                        /* hentikan hitung mundur auto-reset */

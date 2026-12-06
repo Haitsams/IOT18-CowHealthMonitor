@@ -7,10 +7,8 @@
 
 QueueHandle_t     qReading;
 QueueHandle_t     qCloud;
-QueueHandle_t     qDisplay;
 QueueHandle_t     qEvent;
 SemaphoreHandle_t cfgMutex;
-SemaphoreHandle_t lcdMutex;
 SemaphoreHandle_t resetSem;
 
 /* Nilai awal pengaturan; dapat diubah dari Node-RED lewat MQTT. */
@@ -26,17 +24,15 @@ void setup() {
   /* (1) Objek komunikasi antar-task dibuat lebih dulu. */
   qReading = xQueueCreate(8, sizeof(CollarReading_t));
   qCloud   = xQueueCreate(8, sizeof(GatewayData_t));
-  qDisplay = xQueueCreate(4, sizeof(GatewayData_t));
   qEvent   = xQueueCreate(8, sizeof(Event_t));
   cfgMutex = xSemaphoreCreateMutex();
-  lcdMutex = xSemaphoreCreateMutex();
   resetSem = xSemaphoreCreateBinary();
 
   /* (2) Setelah itu setiap modul dijalankan. */
+  timersStart();    /* timers.cpp */
   alarmStart();     /* alarm.cpp */
   meshStart();      /* mesh_node.cpp */
   cloudStart();     /* cloud.cpp */
-  displayStart();   /* display_timers.cpp */
 }
 
 void loop() {
