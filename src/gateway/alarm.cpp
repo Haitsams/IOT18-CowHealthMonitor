@@ -55,7 +55,7 @@ static void publish(const GatewayData_t &d) {
 static volatile uint32_t lastBtnMs = 0;
 static void IRAM_ATTR onResetButton() {
   uint32_t now = millis();
-  if (now - lastBtnMs < 250) return;          ]
+  if (now - lastBtnMs < 250) return;          
   lastBtnMs = now;
   BaseType_t hp = pdFALSE;
   xSemaphoreGiveFromISR(resetSem, &hp);
