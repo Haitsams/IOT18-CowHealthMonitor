@@ -1,7 +1,7 @@
 /*
  * alarm.cpp
  * Fungsi : menentukan status sapi dari suhu dan aktivitas, mengendalikan
- *          LED serta buzzer, lalu meneruskan hasilnya ke cloud dan LCD.
+ *          LED, lalu meneruskan hasilnya ke cloud.
  * Modul  : 2 (task), 3 (queue), 4 (mutex dan semaphore)
  */
 #include <math.h>
@@ -48,29 +48,16 @@ static Status_t classify(float tempC, uint8_t act) {
   return ST_NORMAL;
 }
 
-/* --- Pola LED dan buzzer; berbasis millis() sehingga tidak menahan task --- */
+/* --- Pola LED; berbasis millis() sehingga tidak menahan task --- */
 static void updateOutputs(Status_t s) {
   uint32_t t = millis();
-  bool buzz = false;
-  switch (s) {
-    case ST_CRITICAL: buzz = true; break;                        /* bunyi terus */
-    case ST_WARNING:  buzz = (t % 1000) < 200; break;            /* bunyi 200 ms tiap detik */
-    case ST_OFFLINE: {                                           /* tiga bip setiap 4 detik */
-      uint32_t p = t % 4000;
-      buzz = (p < 600) && ((p / 100) % 2 == 0);
-      break;
-    }
-    default: break;
-  }
   digitalWrite(PIN_LED_GREEN,  s == ST_NORMAL);
   digitalWrite(PIN_LED_YELLOW, s == ST_WARNING);
   digitalWrite(PIN_LED_RED,    s == ST_CRITICAL || (s == ST_OFFLINE && (t % 1000) < 500));
-  digitalWrite(PIN_BUZZER, buzz);
 }
 
 static void publish(const GatewayData_t &d) {
   xQueueSend(qCloud, &d, 0);
-  xQueueSend(qDisplay, &d, 0);
 }
 
 /* --- ISR tombol reset --- */
@@ -138,7 +125,6 @@ void alarmStart() {
   pinMode(PIN_LED_GREEN, OUTPUT);
   pinMode(PIN_LED_YELLOW, OUTPUT);
   pinMode(PIN_LED_RED, OUTPUT);
-  pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_BTN_RESET, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_BTN_RESET), onResetButton, FALLING);
   xTaskCreatePinnedToCore(alarmTask, "alarm", 4096, NULL, PRIO_ALARM, NULL, CORE_LOGIC);

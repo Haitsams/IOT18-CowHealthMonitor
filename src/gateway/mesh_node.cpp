@@ -32,7 +32,6 @@ static void onReceive(uint32_t from, String &msg) {
   Serial.printf("[mesh] dari %lu: id=%u temp=%d act=%u ts=%lu\n",
                 (unsigned long)from, r.id, r.temp_x100, r.act, (unsigned long)r.ts);
   xQueueSend(qReading, &r, 0);
-  offlineTimerKick();
 
   /* (3) Interval sleep dibaca di bawah mutex lalu dikirim balik sebagai ACK. */
   uint32_t sleepS = SLEEP_INTERVAL_DEFAULT_S;
@@ -40,6 +39,7 @@ static void onReceive(uint32_t from, String &msg) {
     sleepS = cfg.sleep_interval;
     xSemaphoreGive(cfgMutex);
   }
+  offlineTimerKick(sleepS);
   JsonDocument ack;
   ack["type"]  = "ack";
   ack["id"]    = r.id;
